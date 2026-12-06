@@ -1,29 +1,32 @@
 # build.sh reads the version from here
-ARG HLEDGER_VERSION=1.52.4
+ARG HLEDGER_VERSION=2.0
 ARG GHC_VERSION=9.12.4
 # Snapshot for the add-ons from Hackage. Independent of HLEDGER_VERSION, so that
 # hledger version bumps don't rebuild them.
-ARG RESOLVER=nightly-2026-08-27
+ARG RESOLVER=nightly-2026-11-18
 
 # hledger, hledger-ui, hledger-web and the scripts from hledger's bin/
 # -bookworm: the binaries have to run on the bookworm-slim runtime image
 FROM haskell:${GHC_VERSION}-bookworm AS dev
 ARG HLEDGER_VERSION
 
-ENV LC_ALL=C.UTF-8
+# stack.yaml wants ghc-9.14; stack912.yaml has the same snapshot without the
+# compiler override, matching the image's GHC. Also used by compile.sh.
+ENV LC_ALL=C.UTF-8 \
+    STACK_YAML=/build/hledger/stack912.yaml
 
 WORKDIR /build
-RUN git clone --depth 1 --branch ${HLEDGER_VERSION} https://github.com/simonmichael/hledger && cd hledger && stack install hledger hledger-ui hledger-web
+RUN git clone --depth 1 --branch ${HLEDGER_VERSION} https://github.com/hledgerorg/hledger && cd hledger && stack install hledger hledger-ui hledger-web
 RUN cd /build/hledger/bin && ./compile.sh
 
 # The add-ons listed in README.md. compile.sh doesn't strip them;
-# hledger-bar is a shell script.
+# the ones copied with cp are shell scripts.
 RUN cd /build/hledger/bin && \
-    for s in balance-as-budget balance-as-budget-multi check-fancyassertions check-postable check-tagfiles \
+    for s in balance-as-budget balance-as-budget-multi check-postable check-tagfiles \
              combine-balances move register-max register-max2 smooth swap-dates; do \
-        strip -o /root/.local/bin/hledger-$s hledger-$s; \
+        strip -o /root/.local/bin/hledger-$s hledger-$s || exit 1; \
     done && \
-    cp hledger-bar /root/.local/bin/
+    cp hledger-bar hledger-check-buynothing hledger-dc hledger-simplebal hledger-timedothm /root/.local/bin/
 
 # Add-ons from Hackage and git. Only /root/.stack/pantry (Hackage index and
 # package sources) is cached: mounting all of /root/.stack would hide the
@@ -39,14 +42,10 @@ RUN --mount=type=cache,target=/root/.stack/pantry,sharing=locked \
 
 # Needs fixes for 1.41
 RUN --mount=type=cache,target=/root/.stack/pantry,sharing=locked \
-    stack install --resolver=$RESOLVER hledger-iadd-1.3.22
+    stack install --resolver=$RESOLVER hledger-iadd-1.3.23
 
-# Simplify this once hledger-interest merges in multi-interval fix
-WORKDIR /build
-# Needs fixes for multi-interval bug
-# RUN stack install --resolver=$RESOLVER hledger-interest-1.6.7
 RUN --mount=type=cache,target=/root/.stack/pantry,sharing=locked \
-    git clone --depth 1 https://github.com/adept/hledger-interest && cd hledger-interest && stack install --resolver=$RESOLVER hledger-interest && cd .. && rm -rf hledger-interest
+    stack install --resolver=$RESOLVER hledger-interest-2.0.0
 
 # Python tools, in a venv built against the same python3 as the runtime image
 FROM debian:bookworm-slim AS pyvenv

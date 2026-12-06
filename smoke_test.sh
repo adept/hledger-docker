@@ -8,10 +8,11 @@ image="${1:?USAGE: $0 IMAGE}"
 tools=( hledger hledger-web hledger-ui hledger-iadd hledger-interest
     hledger-stockquotes pricehist hledger-edit hledger-plot
     hledger-lots hledger-balance-as-budget hledger-bar
-    hledger-balance-as-budget-multi hledger-check-fancyassertions
+    hledger-balance-as-budget-multi
     hledger-check-postable hledger-check-tagfiles
     hledger-combine-balances hledger-move hledger-register-max2
-    hledger-register-max hledger-smooth hledger-swap-dates )
+    hledger-register-max hledger-smooth hledger-swap-dates
+    hledger-check-buynothing hledger-dc hledger-simplebal hledger-timedothm )
 
 # Run as an arbitrary uid, like README and run.sh recommend
 docker container run --rm -i --user "$(id --user)" \
@@ -19,10 +20,16 @@ docker container run --rm -i --user "$(id --user)" \
        --entrypoint bash "$image" -s "${tools[@]}" <<'EOF'
 failed=0
 echo assets > /tmp/commands.txt
+printf '2026-01-01\nwork  1:30\n' > /tmp/hm.timedot
 for t in "$@"; do
     case "$t" in
         # ignores --help, insists on exactly three arguments
         hledger-balance-as-budget-multi) args=("$LEDGER_FILE" "$LEDGER_FILE" /tmp/commands.txt) ;;
+        # take a file as the first argument, then a hledger command
+        hledger-dc) args=("$LEDGER_FILE" print) ;;
+        hledger-timedothm) args=(/tmp/hm.timedot bal) ;;
+        # treats any output, including --help, as a failure
+        hledger-check-buynothing) args=() ;;
         *) args=(--help) ;;
     esac
     if out=$(timeout 30 "$t" "${args[@]}" 2>&1 </dev/null); then
